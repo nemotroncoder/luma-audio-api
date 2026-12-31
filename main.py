@@ -1,3 +1,5 @@
+import base64
+import os
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 import yt_dlp
@@ -6,14 +8,26 @@ app = FastAPI()
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Baad mein apna Luma domain daal dena
+    allow_origins=["*"],
     allow_methods=["GET"],
     allow_headers=["*"],
 )
 
+COOKIE_FILE = "/tmp/cookies.txt"
+
+
+def ensure_cookies():
+    b64 = os.getenv("YOUTUBE_COOKIES_B64")
+    if b64 and not os.path.exists(COOKIE_FILE):
+        with open(COOKIE_FILE, "wb") as f:
+            f.write(base64.b64decode(b64))
+    return COOKIE_FILE if os.path.exists(COOKIE_FILE) else None
+
+
 @app.get("/health")
 def health():
-    return {"ok": True}
+    return {"ok": True, "cookies_loaded": bool(ensure_cookies())}
+
 
 @app.get("/stream")
 def get_stream(q: str = Query(..., min_length=2)):
@@ -23,7 +37,12 @@ def get_stream(q: str = Query(..., min_length=2)):
         "quiet": True,
         "no_warnings": True,
         "default_search": "ytsearch1",
+        "extractor_args": {"youtube": {"player_client": ["android", "web"]}},
     }
+    cookie_path = ensure_cookies()
+    if cookie_path:
+        ydl_opts["cookiefile"] = cookie_path
+
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(q, download=False)
