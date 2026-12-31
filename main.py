@@ -26,21 +26,25 @@ def ensure_cookies():
 
 @app.get("/health")
 def health():
-    return {"ok": True, "cookies_loaded": bool(ensure_cookies())}
+    return {
+        "ok": True,
+        "cookies_loaded": bool(ensure_cookies()),
+        "yt_dlp_version": yt_dlp.version.__version__,
+    }
 
 
 @app.get("/stream")
 def get_stream(q: str = Query(..., min_length=2)):
     cookie_path = ensure_cookies()
     ydl_opts = {
-        "format": "bestaudio/best",
         "noplaylist": True,
         "quiet": True,
         "no_warnings": True,
         "default_search": "ytsearch1",
+        "ignore_no_formats_error": True,
         "extractor_args": {
             "youtube": {
-                "player_client": ["tv_embedded", "ios", "mweb", "web"]
+                "player_client": ["android", "ios", "mweb"]
             }
         },
     }
@@ -53,27 +57,36 @@ def get_stream(q: str = Query(..., min_length=2)):
             if "entries" in info and info["entries"]:
                 info = info["entries"][0]
             if not info:
-                raise HTTPException(status_code=404, detail="No stream found")
+                raise HTTPException(status_code=404, detail="No video found")
 
-            stream_url = info.get("url")
-            if not stream_url and info.get("formats"):
-                audio_formats = [
-                    f for f in info["formats"]
-                    if f.get("url") and f.get("acodec") not in (None, "none")
-                ]
-                if audio_formats:
-                    audio_formats.sort(key=lambda f: f.get("abr") or 0, reverse=True)
-                    stream_url = audio_formats[0]["url"]
+            formats = info.get("formats") or []
+            audio_formats = [
+                f for f in formats
+                if f.get("url") and f.get("acodec") not in (None, "none")
+            ]
 
-            if not stream_url:
-                raise HTTPException(status_code=404, detail="No playable audio URL found")
+            if not audio_formats:
+                return {
+                    "ok": False,
+                    "videoId": info.get("id"),
+                    "title": info.get("title"),
+                    "reason": "No direct audio URL returned by YouTube",
+                    "format_count": len(formats),
+                    "yt_dlp_version": yt_dlp.version.__version__,
+                }
+
+            audio_formats.sort(key=lambda f: f.get("abr") or 0, reverse=True)
+            best = audio_formats[0]
 
             return {
+                "ok": True,
                 "title": info.get("title"),
                 "channel": info.get("uploader"),
                 "duration": info.get("duration"),
                 "videoId": info.get("id"),
-                "url": stream_url,
+                "ext": best.get("ext"),
+                "abr": best.get("abr"),
+                "url": best["url"],
             }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
