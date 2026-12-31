@@ -32,12 +32,11 @@ def health():
 @app.get("/stream")
 def get_stream(q: str = Query(..., min_length=2)):
     ydl_opts = {
-        "format": "bestaudio[ext=m4a]/bestaudio/best",
+        "format": "bestaudio/best",
         "noplaylist": True,
         "quiet": True,
         "no_warnings": True,
         "default_search": "ytsearch1",
-        "extractor_args": {"youtube": {"player_client": ["android", "web"]}},
     }
     cookie_path = ensure_cookies()
     if cookie_path:
